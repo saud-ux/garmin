@@ -2,6 +2,7 @@ import Toybox.Lang;
 import Toybox.Communications;
 import Toybox.System;
 import Toybox.PersistedContent;
+import Toybox.Application;
 
 // Firebase Firestore REST sync. Same project/key as the website.
 // Web API keys are not secrets; access is governed by Firestore rules.
@@ -10,10 +11,49 @@ class Sync {
     const PROJECT = "garmin-c3b62";
     const API_KEY = "AIzaSyCXJdmq1_KOXuZYJTcLnWlyAtduOREUrbs";
     const USER    = "saud";
+    const CACHE_KEY = "matchCache";   // local offline copy of the match list
 
     var _fetchCb;   // callback holder for list fetch
 
     function initialize() {
+    }
+
+    // ---- local cache (survives phone disconnect / app restart) ----
+    function loadCache() {
+        var v = Application.Storage.getValue(CACHE_KEY);
+        if (v instanceof Lang.Array) { return v; }
+        return [];
+    }
+
+    function saveCache(list) {
+        Application.Storage.setValue(CACHE_KEY, list);
+    }
+
+    // Insert or update one match summary in the local cache.
+    function cacheMatch(match) {
+        var summary = {
+            "id"        => match.id,
+            "homeName"  => match.homeName,
+            "homeColor" => match.homeColor,
+            "awayName"  => match.awayName,
+            "awayColor" => match.awayColor,
+            "halfLen"   => match.halfLen,
+            "brkLen"    => match.brkLen,
+            "status"    => statusOf(match),
+            "date"      => "",
+            "comp"      => ""
+        };
+        var list = loadCache();
+        var replaced = false;
+        for (var i = 0; i < list.size(); i++) {
+            if (list[i]["id"] != null && list[i]["id"].equals(match.id)) {
+                list[i] = summary;
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced) { list.add(summary); }
+        saveCache(list);
     }
 
     function base() {
@@ -91,6 +131,7 @@ class Sync {
             "venue"   => sStr(""),
             "role"    => sStr("ar1")
         };
+        cacheMatch(match);   // keep a local copy even if the push never reaches Firebase
         commit(match.id, fields, null);
     }
 
@@ -152,6 +193,9 @@ class Sync {
                     if (m != null) { list.add(m); }
                 }
             }
+            saveCache(list);        // online: refresh the local copy
+        } else {
+            list = loadCache();     // offline / error: fall back to the last known matches
         }
         if (_fetchCb != null) {
             _fetchCb.invoke(list);

@@ -137,6 +137,9 @@ class Match {
         addedRunning = false;
         buzz(3);
         pushLive();
+        if (gSync != null) {
+            gSync.cacheMatch(self);   // mark done locally so it leaves the offline list
+        }
     }
 
     // ---- added time ----
